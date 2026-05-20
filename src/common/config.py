@@ -5,6 +5,10 @@ import json
 from typing import Any, Dict, Optional
 
 
+class ConfigError(Exception):
+    """Raised when configuration loading or merging fails."""
+
+
 class Config:
     def __init__(self, config_path: Optional[str] = None):
         self._data: Dict[str, Any] = {}
@@ -29,7 +33,17 @@ class Config:
         for part in parts[:-1]:
             if part not in current:
                 current[part] = {}
+            elif not isinstance(current[part], dict):
+                raise ConfigError(
+                    f"Cannot set '{key}': existing value at '{part}' "
+                    f"is a scalar, not a branch"
+                )
             current = current[part]
+        # Prevent overwriting an entire branch (dict) with a scalar
+        if parts[-1] in current and isinstance(current[parts[-1]], dict) and isinstance(value, dict) is False:
+            raise ConfigError(
+                f"Cannot replace branch '{parts[-1]}' with a scalar value"
+            )
         current[parts[-1]] = value
 
     def get(self, key: str, default: Any = None) -> Any:

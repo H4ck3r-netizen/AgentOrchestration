@@ -32,6 +32,46 @@ class TestConfig:
         assert data["key1"] == "value1"
         assert data["key2"] == "value2"
 
+
+class TestConfigBranchSafety:
+    """Tests for issue #12: Block branch replacement by scalar env values."""
+
+    def test_scalar_env_cannot_replace_branch(self, tmp_path):
+        """AO_APP=value should not replace app.name branch."""
+        config_file = tmp_path / "config.json"
+        config_file.write_text('{"app": {"name": "myapp", "port": 8080}}')
+        import os
+        os.environ["AO_APP"] = "scalar_value"
+        try:
+            with pytest.raises(Exception):
+                Config(str(config_file))
+        finally:
+            del os.environ["AO_APP"]
+
+    def test_scalar_set_cannot_replace_branch(self, tmp_path):
+        """set('app', 'scalar') should not replace app.name branch."""
+        config_file = tmp_path / "config.json"
+        config_file.write_text('{"app": {"name": "myapp"}}')
+        config = Config(str(config_file))
+        with pytest.raises(Exception):
+            config.set("app", "scalar_value")
+
+    def test_nested_set_through_scalar_raises(self):
+        """Setting a.b.c when 'a.b' is a scalar should raise."""
+        config = Config()
+        config.set("a.b", "scalar_value")
+        with pytest.raises(Exception):
+            config.set("a.b.c", "nested_value")
+
+    def test_dict_can_replace_dict(self, tmp_path):
+        """A dict value should be able to replace another dict."""
+        config_file = tmp_path / "config.json"
+        config_file.write_text('{"app": {"name": "old"}}')
+        config = Config(str(config_file))
+        config.set("app", {"name": "new"})
+        assert config.get("app.name") == "new"
+
+
 # 2019-02-01T18:58:35 update
 
 # 2019-07-31T13:45:15 update
