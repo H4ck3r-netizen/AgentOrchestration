@@ -32,6 +32,25 @@ class TestConfig:
         assert data["key1"] == "value1"
         assert data["key2"] == "value2"
 
+
+class TestConfigJsonParseError:
+    """Tests for issue #88: Report JSON parse failures with path context."""
+
+    def test_malformed_json_includes_path(self, tmp_path):
+        config_file = tmp_path / "config.json"
+        config_file.write_text('{"app": {"name": }}')
+        with pytest.raises(Exception) as exc_info:
+            Config(str(config_file))
+        assert str(config_file) in str(exc_info.value)
+
+    def test_malformed_json_includes_line_info(self, tmp_path):
+        config_file = tmp_path / "config.json"
+        config_file.write_text('{\n  "app": {\n    "name": }\n  }\n}')
+        with pytest.raises(Exception) as exc_info:
+            Config(str(config_file))
+        assert "line" in str(exc_info.value).lower()
+
+
 # 2019-02-01T18:58:35 update
 
 # 2019-07-31T13:45:15 update

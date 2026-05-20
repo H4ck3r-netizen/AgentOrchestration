@@ -5,6 +5,10 @@ import json
 from typing import Any, Dict, Optional
 
 
+class ConfigError(Exception):
+    """Raised when configuration loading or merging fails."""
+
+
 class Config:
     def __init__(self, config_path: Optional[str] = None):
         self._data: Dict[str, Any] = {}
@@ -14,7 +18,13 @@ class Config:
 
     def load(self, path: str) -> None:
         with open(path) as f:
-            self._data = json.load(f)
+            try:
+                self._data = json.load(f)
+            except json.JSONDecodeError as exc:
+                raise ConfigError(
+                    f"Failed to parse config file {path}: "
+                    f"line {exc.lineno}, column {exc.colno}: {exc.msg}"
+                ) from exc
 
     def _load_env_overrides(self) -> None:
         prefix = "AO_"
