@@ -5,6 +5,10 @@ import json
 from typing import Any, Dict, Optional
 
 
+class ConfigError(Exception):
+    """Raised when configuration loading or merging fails."""
+
+
 class Config:
     def __init__(self, config_path: Optional[str] = None):
         self._data: Dict[str, Any] = {}
@@ -18,9 +22,16 @@ class Config:
 
     def _load_env_overrides(self) -> None:
         prefix = "AO_"
+        seen: Dict[str, str] = {}
         for key, value in os.environ.items():
             if key.startswith(prefix):
                 config_key = key[len(prefix):].lower().replace("_", ".")
+                if config_key in seen:
+                    raise ConfigError(
+                        f"Environment variable collision: '{key}' and "
+                        f"'{seen[config_key]}' both resolve to '{config_key}'"
+                    )
+                seen[config_key] = key
                 self._set_nested(config_key, value)
 
     def _set_nested(self, key: str, value: Any) -> None:

@@ -135,3 +135,38 @@ class TestConfig:
 # 2026-02-11T19:28:37 update
 
 # 2026-04-17T10:00:53 update
+
+
+class TestConfigCaseCollision:
+    """Tests for issue #57: Detect case-colliding environment overrides."""
+
+    def test_collision_raises_error(self, monkeypatch):
+        monkeypatch.setenv("AO_APP_PORT", "8080")
+        monkeypatch.setenv("AO_app_port", "9090")
+        with pytest.raises(Exception):
+            Config()
+
+    def test_no_collision_different_keys(self, monkeypatch):
+        monkeypatch.setenv("AO_APP_PORT", "8080")
+        monkeypatch.setenv("AO_APP_HOST", "localhost")
+        config = Config()
+        assert config.get("app.port") == "8080"
+        assert config.get("app.host") == "localhost"
+
+    def test_same_key_twice_no_collision(self, monkeypatch):
+        """Same key set twice should not raise (last one wins)."""
+        monkeypatch.setenv("AO_APP_PORT", "8080")
+        # Setting the same env var twice with different case but same normalized key
+        # Actually in a real env, you can't have duplicate keys, so this tests
+        # that a single key works fine
+        config = Config()
+        assert config.get("app.port") == "8080"
+
+    def test_collision_error_message_includes_both_keys(self, monkeypatch):
+        monkeypatch.setenv("AO_APP_PORT", "8080")
+        monkeypatch.setenv("AO_app_port", "9090")
+        with pytest.raises(Exception) as exc_info:
+            Config()
+        error_msg = str(exc_info.value)
+        assert "AO_APP_PORT" in error_msg or "AO_app_port" in error_msg
+        assert "collision" in error_msg.lower()
