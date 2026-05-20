@@ -135,3 +135,47 @@ class TestConfig:
 # 2026-02-11T19:28:37 update
 
 # 2026-04-17T10:00:53 update
+
+
+class TestConfigNumericCoercion:
+    """Tests for issue #267: Coerce numeric environment overrides."""
+
+    def test_env_integer_coercion(self, monkeypatch):
+        monkeypatch.setenv("AO_APP_PORT", "8080")
+        config = Config()
+        assert config.get("app.port") == 8080
+        assert isinstance(config.get("app.port"), int)
+
+    def test_env_float_coercion(self, monkeypatch):
+        monkeypatch.setenv("AO_APP_TIMEOUT", "30.5")
+        config = Config()
+        assert config.get("app.timeout") == 30.5
+        assert isinstance(config.get("app.timeout"), float)
+
+    def test_env_boolean_true_coercion(self, monkeypatch):
+        monkeypatch.setenv("AO_FEATURE_ENABLED", "true")
+        config = Config()
+        assert config.get("feature.enabled") is True
+
+    def test_env_boolean_false_coercion(self, monkeypatch):
+        monkeypatch.setenv("AO_FEATURE_ENABLED", "false")
+        config = Config()
+        assert config.get("feature.enabled") is False
+
+    def test_env_non_numeric_string_preserved(self, monkeypatch):
+        monkeypatch.setenv("AO_APP_HOST", "localhost")
+        config = Config()
+        assert config.get("app.host") == "localhost"
+        assert isinstance(config.get("app.host"), str)
+
+    def test_env_negative_integer(self, monkeypatch):
+        monkeypatch.setenv("AO_OFFSET", "-42")
+        config = Config()
+        assert config.get("offset") == -42
+        assert isinstance(config.get("offset"), int)
+
+    def test_env_scientific_float(self, monkeypatch):
+        monkeypatch.setenv("AO_THRESHOLD", "1.5e3")
+        config = Config()
+        assert config.get("threshold") == 1500.0
+        assert isinstance(config.get("threshold"), float)
