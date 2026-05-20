@@ -7,6 +7,16 @@ from src.common.config import Config
 from src.common.logging import configure_logging
 
 
+def _out(message: str) -> None:
+    """Write data output to stdout."""
+    print(message)
+
+
+def _err(message: str) -> None:
+    """Write error output to stderr."""
+    print(message, file=sys.stderr)
+
+
 def cli():
     parser = argparse.ArgumentParser(description="Agent Orchestrator CLI")
     parser.add_argument("--config", "-c", help="Path to config file")
@@ -35,15 +45,15 @@ def cli():
         configure_logging("INFO")
 
     if args.command == "init":
-        print(f"Initializing project: {args.name}")
+        _out(f"Initializing project: {args.name}")
     elif args.command == "deploy":
-        print(f"Deploying agent from manifest: {args.manifest}")
+        _out(f"Deploying agent from manifest: {args.manifest}")
     elif args.command == "status":
-        print("Checking agent status...")
+        _out("Checking agent status...")
     elif args.command == "logs":
-        print(f"Fetching logs for agent: {args.agent_id}")
+        _out(f"Fetching logs for agent: {args.agent_id}")
     else:
-        parser.print_help()
+        parser.print_help(sys.stderr)
         sys.exit(1)
 
 
