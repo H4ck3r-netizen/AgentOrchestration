@@ -1,10 +1,24 @@
 """Agent Registry — Manages agent lifecycle and metadata."""
 
 import json
+import logging
 import time
 import uuid
 from enum import Enum
 from typing import Any, Dict, List, Optional
+
+logger = logging.getLogger(__name__)
+
+# Allowed fields in agent configuration
+ALLOWED_CONFIG_FIELDS = {
+    "image", "command", "args", "env", "resources",
+    "volumes", "network", "labels", "secrets",
+    "schedule", "retries", "timeout", "description",
+}
+
+# Required fields for agent class
+REQUIRED_AGENT_FIELDS = {"name", "type"}
+ALLOWED_AGENT_FIELDS = {"name", "type", "config", "description", "version"}
 
 
 class AgentStatus(Enum):
@@ -16,13 +30,33 @@ class AgentStatus(Enum):
     TERMINATED = "terminated"
 
 
+class UnknownRegistryFieldError(ValueError):
+    """Raised when an unknown field is provided to the registry."""
+    pass
+
+
 class AgentRegistry:
     def __init__(self, storage_backend: str = "memory"):
         self.storage_backend = storage_backend
         self._agents: Dict[str, Dict[str, Any]] = {}
         self._index: Dict[str, List[str]] = {}
 
+    def _validate_config(self, config: Dict) -> Dict:
+        """Validate config fields, rejecting unknown keys."""
+        if not isinstance(config, dict):
+            raise UnknownRegistryFieldError("Config must be a dictionary")
+        unknown = set(config.keys()) - ALLOWED_CONFIG_FIELDS
+        if unknown:
+            logger.warning("Rejecting unknown config fields: %s", unknown)
+            raise UnknownRegistryFieldError(
+                f"Unknown config fields: {unknown}. "
+                f"Allowed fields: {ALLOWED_CONFIG_FIELDS}"
+            )
+        return config
+
     def register(self, name: str, agent_type: str, config: Optional[Dict] = None) -> str:
+        # Validate config fields to prevent configuration drift
+        validated_config = self._validate_config(config or {})
         agent_id = str(uuid.uuid4())
         timestamp = time.time()
         self._agents[agent_id] = {
@@ -30,7 +64,7 @@ class AgentRegistry:
             "name": name,
             "type": agent_type,
             "status": AgentStatus.PENDING.value,
-            "config": config or {},
+            "config": validated_config,
             "created_at": timestamp,
             "updated_at": timestamp,
             "version": "1.0.0",
