@@ -24,8 +24,13 @@ class OrchestratorClient:
 
         try:
             with urlopen(req) as resp:
-                return json.loads(resp.read().decode())
+                raw = resp.read()
+                if resp.status == 204 or not raw:
+                    return {}
+                return json.loads(raw.decode())
         except HTTPError as e:
+            if e.code == 204:
+                return {}
             return {"error": e.code, "message": e.reason}
 
     def register_agent(self, name: str, agent_type: str, config: Dict = None) -> Dict:
