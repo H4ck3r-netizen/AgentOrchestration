@@ -1,10 +1,47 @@
 """CLI entry point for the agent orchestrator."""
 
 import argparse
+import json
 import sys
 
 from src.common.config import Config
 from src.common.logging import configure_logging
+
+
+def _cmd_init(args):
+    """Handle the init command. Returns exit code."""
+    print(f"Initializing project: {args.name}")
+    return 0
+
+
+def _cmd_deploy(args):
+    """Handle the deploy command. Returns exit code."""
+    import os
+    if not os.path.exists(args.manifest):
+        print(f"Error: Manifest file not found: {args.manifest}", file=sys.stderr)
+        return 1
+    try:
+        config = Config(args.manifest)
+        print(f"Deploying agent from manifest: {args.manifest}")
+        return 0
+    except json.JSONDecodeError as e:
+        print(f"Error: Invalid manifest JSON: {e}", file=sys.stderr)
+        return 1
+    except Exception as e:
+        print(f"Error: Deploy failed: {e}", file=sys.stderr)
+        return 1
+
+
+def _cmd_status(args):
+    """Handle the status command. Returns exit code."""
+    print("Checking agent status...")
+    return 0
+
+
+def _cmd_logs(args):
+    """Handle the logs command. Returns exit code."""
+    print(f"Fetching logs for agent: {args.agent_id}")
+    return 0
 
 
 def cli():
@@ -34,17 +71,19 @@ def cli():
     else:
         configure_logging("INFO")
 
-    if args.command == "init":
-        print(f"Initializing project: {args.name}")
-    elif args.command == "deploy":
-        print(f"Deploying agent from manifest: {args.manifest}")
-    elif args.command == "status":
-        print("Checking agent status...")
-    elif args.command == "logs":
-        print(f"Fetching logs for agent: {args.agent_id}")
-    else:
+    handlers = {
+        "init": _cmd_init,
+        "deploy": _cmd_deploy,
+        "status": _cmd_status,
+        "logs": _cmd_logs,
+    }
+
+    handler = handlers.get(args.command)
+    if handler is None:
         parser.print_help()
         sys.exit(1)
+
+    sys.exit(handler(args))
 
 
 if __name__ == "__main__":
