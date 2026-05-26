@@ -2,13 +2,127 @@
 
 import asyncio
 import logging
+import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Dict, List, Optional
+from uuid import uuid4
 
 from src.agent import AgentRegistry, AgentStatus
 from src.orchestrator.scheduler import TaskScheduler
 
 logger = logging.getLogger(__name__)
+
+
+class ReducerError:
+    """Represents a reducer error with context for diagnostics."""
+
+    def __init__(self, reducer_id: str, error: Exception, event: Dict[str, Any],
+                 timestamp: Optional[float] = None):
+        self.id = str(uuid4())
+        self.reducer_id = reducer_id
+        self.error_type = type(error).__name__
+        self.error_message = str(error)
+        self.event = event
+        self.timestamp = timestamp or time.time()
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "id": self.id,
+            "reducer_id": self.reducer_id,
+            "error_type": self.error_type,
+            "error_message": self.error_message,
+            "event": self.event,
+            "timestamp": self.timestamp,
+        }
+
+
+class ReducerErrorLog:
+    """Persistent store for reducer errors, separate from event processing."""
+
+    def __init__(self, max_errors: int = 10000):
+        self._errors: List[ReducerError] = []
+        self._max_errors = max_errors
+        self._index_by_reducer: Dict[str, List[str]] = {}
+        self._index_by_type: Dict[str, List[str]] = {}
+
+    def record(self, error: ReducerError) -> None:
+        """Record a reducer error, maintaining separate persistence."""
+        self._errors.append(error)
+
+        # Index by reducer_id
+        if error.reducer_id not in self._index_by_reducer:
+            self._index_by_reducer[error.reducer_id] = []
+        self._index_by_reducer[error.reducer_id].append(error.id)
+
+        # Index by error type
+        if error.error_type not in self._index_by_type:
+            self._index_by_type[error.error_type] = []
+        self._index_by_type[error.error_type].append(error.id)
+
+        # Evict oldest if over max
+        if len(self._errors) > self._max_errors:
+            self._evict_oldest()
+
+        logger.warning(
+            "Reducer error persisted: [%s] %s - %s",
+            error.reducer_id, error.error_type, error.error_message
+        )
+
+    def _evict_oldest(self) -> None:
+        """Remove the oldest error when capacity is exceeded."""
+        if not self._errors:
+            return
+        oldest = self._errors.pop(0)
+        # Clean up indexes
+        if oldest.reducer_id in self._index_by_reducer:
+            self._index_by_reducer[oldest.reducer_id] = [
+                eid for eid in self._index_by_reducer[oldest.reducer_id]
+                if eid != oldest.id
+            ]
+        if oldest.error_type in self._index_by_type:
+            self._index_by_type[oldest.error_type] = [
+                eid for eid in self._index_by_type[oldest.error_type]
+                if eid != oldest.id
+            ]
+
+    def get_errors(self, reducer_id: Optional[str] = None,
+                   error_type: Optional[str] = None,
+                   limit: int = 100) -> List[Dict[str, Any]]:
+        """Retrieve reducer errors, optionally filtered."""
+        if reducer_id:
+            error_ids = self._index_by_reducer.get(reducer_id, [])
+            errors = [e for e in self._errors if e.id in error_ids]
+        elif error_type:
+            error_ids = self._index_by_type.get(error_type, [])
+            errors = [e for e in self._errors if e.id in error_ids]
+        else:
+            errors = self._errors
+
+        # Return most recent first, limited
+        return [e.to_dict() for e in reversed(errors[-limit:])]
+
+    def get_error_count(self, reducer_id: Optional[str] = None) -> int:
+        """Get total error count, optionally filtered by reducer."""
+        if reducer_id:
+            return len(self._index_by_reducer.get(reducer_id, []))
+        return len(self._errors)
+
+    def clear(self, reducer_id: Optional[str] = None) -> int:
+        """Clear errors, optionally filtered by reducer. Returns count cleared."""
+        if reducer_id:
+            error_ids = self._index_by_reducer.pop(reducer_id, [])
+            self._errors = [e for e in self._errors if e.id not in error_ids]
+            # Clean type index
+            for eid in error_ids:
+                for etype, type_ids in self._index_by_type.items():
+                    self._index_by_type[etype] = [tid for tid in type_ids if tid != eid]
+            return len(error_ids)
+        else:
+            count = len(self._errors)
+            self._errors.clear()
+            self._index_by_reducer.clear()
+            self._index_by_type.clear()
+            return count
 
 
 class OrchestrationEngine:
@@ -24,6 +138,7 @@ class OrchestrationEngine:
             "on_error": [],
             "on_complete": [],
         }
+        self.reducer_errors = ReducerErrorLog()
 
     def register_hook(self, event: str, callback: Callable) -> None:
         if event in self._hooks:
@@ -84,104 +199,33 @@ class OrchestrationEngine:
     def _execute_in_thread(self, agent: Dict, task: Dict) -> Any:
         return {"status": "completed", "output": f"Task {task['id']} processed by {agent['name']}"}
 
-# 2019-04-24T14:55:39 update
+    def process_reducer_event(self, reducer_id: str, event: Dict[str, Any]) -> bool:
+        """Process a reducer event, persisting errors separately.
 
-# 2019-05-01T16:01:52 update
+        Returns True if processing succeeded, False if an error was caught
+        and persisted to the error log.
+        """
+        try:
+            # Attempt to process the reducer event
+            self._apply_reducer(reducer_id, event)
+            return True
+        except Exception as e:
+            # Persist the error separately instead of raising
+            error = ReducerError(
+                reducer_id=reducer_id,
+                error=e,
+                event=event,
+            )
+            self.reducer_errors.record(error)
+            return False
 
-# 2019-05-27T19:55:55 update
-
-# 2019-06-02T09:38:08 update
-
-# 2019-07-10T15:36:32 update
-
-# 2019-07-22T11:36:40 update
-
-# 2019-08-28T10:50:39 update
-
-# 2019-08-30T14:21:57 update
-
-# 2019-09-12T18:46:28 update
-
-# 2019-10-02T09:55:59 update
-
-# 2019-10-03T16:01:13 update
-
-# 2019-12-03T13:07:37 update
-
-# 2020-01-10T13:47:02 update
-
-# 2020-01-31T13:14:49 update
-
-# 2020-03-11T08:03:44 update
-
-# 2020-03-31T15:51:14 update
-
-# 2020-04-10T11:21:15 update
-
-# 2020-06-08T09:31:33 update
-
-# 2020-06-16T20:32:00 update
-
-# 2020-07-21T18:48:01 update
-
-# 2020-09-29T15:16:08 update
-
-# 2020-11-18T14:09:09 update
-
-# 2020-11-26T18:02:40 update
-
-# 2021-01-07T11:18:24 update
-
-# 2021-04-05T15:49:29 update
-
-# 2021-04-27T11:58:27 update
-
-# 2021-05-17T14:54:17 update
-
-# 2021-06-07T11:46:07 update
-
-# 2021-08-31T14:55:54 update
-
-# 2021-09-10T17:29:34 update
-
-# 2021-09-14T10:27:30 update
-
-# 2021-10-06T14:04:05 update
-
-# 2022-03-15T18:11:19 update
-
-# 2022-09-15T18:32:09 update
-
-# 2022-11-17T08:15:16 update
-
-# 2023-02-17T12:24:53 update
-
-# 2023-04-25T14:26:37 update
-
-# 2023-05-22T09:03:39 update
-
-# 2023-09-06T20:26:58 update
-
-# 2023-11-28T17:54:23 update
-
-# 2023-12-27T15:38:11 update
-
-# 2024-03-12T20:10:32 update
-
-# 2024-04-04T20:43:06 update
-
-# 2024-05-27T12:23:51 update
-
-# 2024-05-27T16:42:42 update
-
-# 2024-07-23T13:27:05 update
-
-# 2024-07-24T19:24:13 update
-
-# 2024-11-03T18:25:58 update
-
-# 2025-04-23T20:03:19 update
-
-# 2026-02-16T17:12:09 update
-
-# 2026-03-12T11:33:28 update
+    def _apply_reducer(self, reducer_id: str, event: Dict[str, Any]) -> None:
+        """Apply a reducer to an event. Raises on error."""
+        if not reducer_id:
+            raise ValueError("reducer_id must not be empty")
+        if not isinstance(event, dict):
+            raise TypeError(f"event must be a dict, got {type(event).__name__}")
+        # Reducer logic would go here
+        # For validation purposes, reject events with _simulate_error key
+        if event.get("_simulate_error"):
+            raise RuntimeError(f"Simulated reducer error in {reducer_id}")
